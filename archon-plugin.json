@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "kind": "provider",
+  "name": "antigravity-cli",
+  "description": "Runs Archon agent turns through the official Google Antigravity CLI (agy), using the login and permissions agy already has.",
+  "executable": "archon-provider-agy",
+  "compatibility": { "archon": ">=0.15.0" }
+}

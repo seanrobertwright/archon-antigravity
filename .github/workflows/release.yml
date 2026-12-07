@@ -1,0 +1,57 @@
+name: Release
+
+# Pushing a tag such as v0.1.0 builds every platform's executable from that commit and
+# publishes them, with checksums.txt, as the GitHub release `archon plugin add` installs from.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          # macOS executables are built on macOS; every other target on Linux.
+          - runner: ubuntu-latest
+            targets: --target linux-x64 --target linux-arm64 --target windows-x64 --target windows-arm64
+            artifact: assets-linux-windows
+          - runner: macos-latest
+            targets: --target darwin-x64 --target darwin-arm64
+            artifact: assets-darwin
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.0
+      - run: bun install --frozen-lockfile
+      # Typecheck and every test, the compiled executable's conformance run included.
+      - run: bun run check
+      - run: bun scripts/build.ts ${{ matrix.targets }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: dist/archon-provider-agy-*
+          if-no-files-found: error
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Write checksums
+        run: cd dist && sha256sum archon-provider-agy-* > checksums.txt && cat checksums.txt
+      - name: Create the release from the built commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" --target "$GITHUB_SHA" --generate-notes dist/*

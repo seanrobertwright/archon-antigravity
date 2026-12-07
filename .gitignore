@@ -1,0 +1,9 @@
+node_modules/
+dist/
+*.tsbuildinfo
+.env
+.env.*
+
+# Private planning material kept beside the project, not part of the published plugin.
+*.pdf
+*.xlsx
