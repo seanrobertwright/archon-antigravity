@@ -168,13 +168,37 @@ A sign-in that has expired is reported as `unknown` with `agy`'s own message, be
 
 None of them calls a model.
 
-## How it uses Antigravity
+## Terms of service
 
-The design follows three rules. They come from an AI-assisted review of Google's terms that the author carried out, not from Google and not from a lawyer. They are design choices of this project, not legal advice; read Google's terms yourself before relying on them.
+This section comes from an AI-assisted review of Google's terms that the author carried out, not from Google and not from a lawyer. It is not legal advice; read Google's terms yourself before relying on it.
+
+### Why the plugin exists
+
+The usual way to reach Gemini models from Archon is the Pi provider. Pi can sign in with a Google AI Pro or Ultra subscription (`pi /login`). It then keeps the OAuth token from a sign-in meant for Antigravity or the Gemini CLI and calls Google's backend from its own agent loop. The review found that this breaks Google's terms:
+
+- Clause 6(a) of the December 2026 Antigravity Additional Terms bans using Antigravity credentials, such as OAuth tokens, in third-party software outside the official Antigravity runtime. The Gemini CLI terms say much the same.
+- Accounts used this way have reportedly been locked with `403` errors citing a terms violation.
+
+The same terms allow an outside orchestrator to start the unmodified official `agy` as a subprocess and give it tasks as an agent, with `agy` holding its own sign-in. This plugin is built to do only that.
+
+### How it uses Antigravity
 
 1. **It runs the official, unmodified `agy` binary as a separate process.** It does not reimplement Antigravity's API or patch the binary.
 2. **It never reads or reuses `agy`'s login.** It does not open `agy`'s credential files and holds no OAuth token. The plugin declares no credentials to Archon, so Archon stores none for it.
-3. **It treats `agy` as an agent, not a model endpoint.** `agy` keeps its own tool loop, permissions and settings. The plugin sends a prompt and reports what happened.
+3. **It treats `agy` as an agent, not a model endpoint.** `agy` keeps its own tool loop, permissions and settings. The plugin sends a prompt and reports what happened. Clause 6(b) of the same terms bans using the Antigravity runtime as a raw model proxy for another agent loop.
+
+### What stays your responsibility
+
+| Use | Status, according to the review |
+| --- | --- |
+| This plugin, running `agy` with its own sign-in | Allowed |
+| Pi or another tool with a Gemini API key (`GEMINI_API_KEY`) or Vertex AI credentials | Allowed |
+| Pi signed in with a Google subscription (`pi /login`) | Not allowed |
+| `agy` behind an OpenAI-compatible endpoint, or registered as a model in Pi's `models.json`, so another agent loop gets its raw completions | Not allowed |
+
+- **Leave `agy` unmodified.** Point `agyBinaryPath` or `AGY_BIN_PATH` only at Google's own `agy`, not at a wrapper that changes what it does.
+- **Expect tighter limits on headless use.** Google reportedly limits headless `agy` runs more tightly than interactive sessions, so a workflow that fans out many `agy` nodes may be throttled. The plugin reports a used-up quota as `quota_exhausted` (see [When a turn fails](#when-a-turn-fails)).
+- **Watch for changes.** Google has announced an official third-party sign-in for Google AI Ultra plans. Until it ships, subscription OAuth inside Pi or Archon stays outside the terms. Terms change; check them again before relying on this section.
 
 ## Limitations
 
