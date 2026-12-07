@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ProviderChunk } from '@archon/provider-contract';
@@ -63,7 +63,9 @@ export interface Workspace {
 
 /** A temp folder for one test, with the record file the stand-in appends to. */
 export function workspace(): Workspace {
-  const dir = mkdtempSync(join(tmpdir(), 'archon-agy-test-'));
+  // The real path: macOS keeps its temp folder behind a symlink, and a process started in
+  // the folder reports where it really is.
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'archon-agy-test-')));
   const recordPath = join(dir, 'record.jsonl');
   const invocations = (): Invocation[] => {
     let text: string;
