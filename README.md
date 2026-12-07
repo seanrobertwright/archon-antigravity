@@ -1,5 +1,7 @@
 # Antigravity CLI provider for Archon
 
+![Archon × Antigravity logo](logo.jpeg)
+
 An [Archon](https://github.com/coleam00/Archon) provider plugin that runs agent turns through Google's official Antigravity CLI, `agy`. A workflow names it with `provider: agy`.
 
 For each turn the plugin starts the `agy` you have installed, hands it the prompt, and translates what it prints into Archon's events. `agy` signs in with its own login, runs its own tools and applies its own permission rules. The plugin stores no Google credentials and never reads `agy`'s.
