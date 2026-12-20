@@ -5,7 +5,8 @@ import {
   type ProviderCapabilities,
   type ProviderChunk,
   type ProviderDiagnostics,
-  type ProviderModelList,
+  type ProviderModel,
+  type ProviderModelCatalog,
   type SendQueryOptions,
 } from '@archon/provider-contract';
 import type { ProviderLog, ProviderLogSink } from '@archon/provider-contract/plugin';
@@ -526,6 +527,9 @@ export class AgyProvider implements IAgentProvider {
             }
     );
 
+    // The model Archon resolved for this provider wins over `assistants.agy.model`.
+    const model = request.model ?? config.model;
+    const modelSource = request.model !== undefined ? 'The resolved model' : 'assistants.agy.model';
     const catalog = await this.loadCatalog(launch, request.signal);
     request.signal.throwIfAborted();
     if (catalog === undefined) {
@@ -536,12 +540,12 @@ export class AgyProvider implements IAgentProvider {
         message: '"agy models" returned no model list',
         remedy: 'Run "agy models" in a terminal to see why',
       });
-    } else if (config.model !== undefined && !catalogHasModel(catalog, config.model)) {
+    } else if (model !== undefined && !catalogHasModel(catalog, model)) {
       checks.push({
         id: 'agy-models',
         label: 'Antigravity models',
         status: 'warn',
-        message: `assistants.agy.model is "${config.model}", which "agy models" does not list (${String(catalog.models.length)} models listed)`,
+        message: `${modelSource} is "${model}", which "agy models" does not list (${String(catalog.models.length)} models listed)`,
         remedy:
           'Use an id from "agy models", or keep it if it is a custom model in agy\'s own settings',
       });
@@ -550,7 +554,7 @@ export class AgyProvider implements IAgentProvider {
         id: 'agy-models',
         label: 'Antigravity models',
         status: 'ok',
-        message: `${String(catalog.models.length)} models listed${config.model !== undefined ? `; "${config.model}" is one of them` : ''}`,
+        message: `${String(catalog.models.length)} models listed${model !== undefined ? `; "${model}" is one of them` : ''}`,
       });
     }
 
@@ -569,21 +573,46 @@ export class AgyProvider implements IAgentProvider {
     return { checks };
   }
 
-  /** The ids `agy models` lists, and each family's base id, which takes an effort. */
-  async listModels(request: { signal: AbortSignal }): Promise<ProviderModelList> {
-    const { launch } = this.launchFor(undefined, { ...process.env });
+  /**
+   * The ids `agy models` lists for agy's own sign-in: first each family's base id with the
+   * efforts it takes, then every listed id that is not a family's base. agy signs in only
+   * with its own login and Archon delivers it no stored credential, so the `user` scope has
+   * no connection.
+   */
+  async listModels(
+    request: Parameters<IAgentProvider['listModels']>[0]
+  ): Promise<ProviderModelCatalog> {
+    if (request.scope === 'user') return { state: 'not_connected' };
+    const env = { ...process.env, ...request.env };
+    let launch: Launch;
+    try {
+      ({ launch } = this.launchFor(request.assistantConfig, env));
+    } catch (error) {
+      return {
+        state: 'failed',
+        reason: error instanceof Error ? error.message : 'agy could not be found',
+      };
+    }
     const catalog = await this.loadCatalog(launch, request.signal);
     request.signal.throwIfAborted();
-    if (catalog === undefined) throw new Error('"agy models" returned no model list');
-    const models: ProviderModelList['models'] = [];
-    for (const base of catalog.efforts.keys()) {
-      const label = modelFamilyLabel(catalog, base);
-      models.push(label !== undefined ? { id: base, label } : { id: base });
+    if (catalog === undefined) {
+      return {
+        state: 'failed',
+        reason: '"agy models" returned no model list. Run "agy models" in a terminal to see why',
+      };
     }
-    for (const model of catalog.models) {
-      if (!catalog.efforts.has(model.id)) models.push({ ...model });
+    const models: ProviderModel[] = [];
+    for (const [base, efforts] of catalog.efforts) {
+      models.push({
+        id: base,
+        label: modelFamilyLabel(catalog, base) ?? base,
+        ...(efforts.length > 0 ? { reasoningLevels: [...efforts] } : {}),
+      });
     }
-    return { models };
+    for (const entry of catalog.models) {
+      if (!catalog.efforts.has(entry.id)) models.push({ id: entry.id, label: entry.label ?? entry.id });
+    }
+    return { state: 'models', models };
   }
 
   private note(level: ProviderLog['level'], msg: string, bindings: ProviderLog['bindings']): void {

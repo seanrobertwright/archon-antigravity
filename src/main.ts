@@ -1,7 +1,6 @@
 import { Readable, Writable } from 'node:stream';
 import { serveProvider, type PluginIO } from '@archon/provider-contract/plugin';
 import { descriptor } from './descriptor';
-import { bridgeProtocol } from './protocol-bridge';
 import { AgyProvider, type AgyProviderOptions } from './provider';
 
 export { descriptor };
@@ -13,7 +12,7 @@ export function serveAgyProvider(
 ): Promise<void> {
   return serveProvider(
     { descriptor, create: log => new AgyProvider({ ...options, log }) },
-    bridgeProtocol(io)
+    io
   );
 }
 

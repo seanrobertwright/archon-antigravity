@@ -83,7 +83,12 @@ export {
   type EffortRung,
   type AssertNever,
 } from './effort';
-export { addResultUsage, mergeTokenUsage, type ResultUsageTotal } from './result';
+export {
+  addResultUsage,
+  mergeTokenUsage,
+  reportedCostUsd,
+  type ResultUsageTotal,
+} from './result';
 export {
   isObjectSchemaNode,
   findStrictSchemaIssues,
@@ -96,13 +101,19 @@ export {
   systemPromptInputSchema,
   systemPromptText,
   type AgentDefinition,
-  CONTAINER_ENV_DENYLIST,
+  dockerExecPrefix,
   defineNativeToolInputSchema,
   type MessageChunk,
   type ResultChunk,
   type SystemPromptInput,
   type ExecutionContext,
   type AgentRequestOptions,
+  type UserCredential,
+  userCredentialSchema,
+  oauthGrantSecretValues,
+  userCredentialSecretValues,
+  withUserCredentials,
+  type UserCredentialDelivery,
   type NativeToolProperty,
   type NativeToolInputSchema,
   type NativeTool,
@@ -120,6 +131,7 @@ export {
   noDefaultProviderMessage,
   NO_DEFAULT_PROVIDER_MESSAGE,
   NoDefaultProviderError,
+  PROVIDER_INSTALL_COMMAND,
   providerVersionMismatchMessage,
   CREDENTIAL_KINDS,
   STORED_CREDENTIAL_KINDS,
@@ -162,10 +174,16 @@ export {
 } from './mcp-config';
 
 export {
+  listModelsRequestSchema,
+  modelCatalogScopeSchema,
   providerDiagnosticsSchema,
-  providerModelListSchema,
+  providerModelCatalogSchema,
+  providerModelSchema,
+  type ListModelsRequest,
+  type ModelCatalogScope,
   type ProviderDiagnostics,
-  type ProviderModelList,
+  type ProviderModel,
+  type ProviderModelCatalog,
 } from './information';
 
 export {

@@ -70,11 +70,12 @@ try {
     checks.map(entry => `${entry.id}=${entry.status}`).join(' ')
   );
 
-  const { models } = await host.listModels({ signal });
+  const catalog = await host.listModels({ scope: 'install', env: {}, signal });
+  const models = catalog.state === 'models' ? catalog.models : [];
   check(
     'listModels',
     models.some(model => model.id === MODEL),
-    `${String(models.length)} models`
+    catalog.state === 'models' ? `${String(models.length)} models` : catalog.state
   );
 
   if (withTurns) {
