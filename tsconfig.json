@@ -28,7 +28,6 @@
   ],
   "exclude": [
     "node_modules",
-    "dist",
-    "test/fixtures/archon-0.18.0"
+    "dist"
   ]
 }

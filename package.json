@@ -1,6 +1,6 @@
 {
   "name": "archon-provider-agy",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Archon provider plugin that runs agent turns through the official Google Antigravity CLI (agy)",
   "private": true,
   "type": "module",

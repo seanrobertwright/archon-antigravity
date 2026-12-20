@@ -1,6 +1,6 @@
 {
   "name": "@archon/provider-contract",
-  "version": "0.18.0",
+  "version": "0.20.2",
   "private": true,
   "type": "module",
   "license": "MIT",

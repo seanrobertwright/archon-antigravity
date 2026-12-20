@@ -100,16 +100,16 @@ describe('a turn that succeeds', () => {
     expect(sentPrompt()).toBe(`Appended.\n\n---\n\n${PROMPT}`);
   });
 
-  test('reads the system prompt and schema an Archon 0.18.0 host puts in nodeConfig', async () => {
+  test('reads the system prompt and schema only from the request, not from nodeConfig', async () => {
+    // Since plugin protocol 6, Archon sends neither inside nodeConfig.
     const schema = { type: 'object', properties: { capital: { type: 'string' } } };
-    const chunks = await collect(
-      run('structured', {
+    await collect(
+      run('ok', {
         options: { nodeConfig: { systemPrompt: 'Node prompt.', output_format: schema } },
       })
     );
-    expect(sentPrompt()).toBe(`Node prompt.\n\n---\n\n${PROMPT}`);
-    expect(space.turns()[0]?.jsonSchema).toEqual(schema);
-    expect(onlyResult(chunks).structuredOutput).toEqual({ capital: 'Paris', confidence: 1 });
+    expect(sentPrompt()).toBe(PROMPT);
+    expect(space.turns()[0]?.jsonSchema).toBeUndefined();
   });
 
   test('resumes a conversation and reports the usage of this turn alone', async () => {
@@ -531,22 +531,71 @@ describe('credential check, diagnostics and models', () => {
       expect(checks.find(entry => entry.id === 'agy-permission-mode')?.message).toContain('plan');
     });
 
+    test('diagnose checks the model Archon resolved before the configured one', async () => {
+      const { checks } = await fakeProvider().diagnose({
+        signal,
+        model: 'gemini-9',
+        assistantConfig: { model: 'gemini-4-neon' },
+      });
+      const models = checks.find(entry => entry.id === 'agy-models');
+      expect(models?.status).toBe('warn');
+      expect(models?.message).toContain('The resolved model is "gemini-9"');
+    });
+
     test('diagnose stops at a binary that cannot be found', async () => {
       process.env.AGY_BIN_PATH = join(space.dir, 'missing');
       const { checks } = await fakeProvider().diagnose({ signal });
       expect(checks.map(entry => [entry.id, entry.status])).toEqual([['agy-binary', 'fail']]);
     });
 
-    test('listModels gives each base id of a family, then every id agy lists', async () => {
-      const { models } = await fakeProvider().listModels({ signal });
-      expect(models).toContainEqual({ id: 'gemini-4-neon', label: 'Gemini 4 Neon' });
-      expect(models).toContainEqual({ id: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5' });
+    test('listModels gives each base id of a family with its efforts, then every id agy lists', async () => {
+      const catalog = await fakeProvider().listModels({ scope: 'install', env: {}, signal });
+      if (catalog.state !== 'models') throw new Error(`expected models, got ${catalog.state}`);
+      const { models } = catalog;
+      expect(models).toContainEqual({
+        id: 'gemini-4-neon',
+        label: 'Gemini 4 Neon',
+        reasoningLevels: ['low', 'medium', 'high', 'xhigh'],
+      });
+      expect(models).toContainEqual({
+        id: 'claude-sonnet-5-5',
+        label: 'Claude Sonnet 5.5',
+        reasoningLevels: ['low', 'medium', 'high'],
+      });
       expect(models).toContainEqual({
         id: 'gemini-pro-orchestrator',
         label: 'Orchestrator (Carbon)',
       });
       expect(models).toContainEqual({ id: 'gemini-4-neon-high', label: 'Gemini 4 Neon (High)' });
       expect(new Set(models.map(model => model.id)).size).toBe(models.length);
+    });
+
+    test('listModels has no connection for the user scope and does not start agy', async () => {
+      const recordPath = join(space.dir, 'record.jsonl');
+      expect(
+        await fakeProvider().listModels({
+          scope: 'user',
+          env: { FAKE_AGY_RECORD: recordPath },
+          signal,
+        })
+      ).toEqual({ state: 'not_connected' });
+      expect(space.invocations()).toEqual([]);
+    });
+
+    test('listModels reports a failure, not an empty list, when agy cannot list models', async () => {
+      expect(
+        await fakeProvider().listModels({
+          scope: 'install',
+          env: { FAKE_AGY_SCENARIO: 'no-models' },
+          signal,
+        })
+      ).toMatchObject({ state: 'failed', reason: expect.stringContaining('agy models') });
+      const missing = await fakeProvider().listModels({
+        scope: 'install',
+        env: { AGY_BIN_PATH: join(space.dir, 'missing') },
+        signal,
+      });
+      expect(missing.state).toBe('failed');
     });
   });
 });

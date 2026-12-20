@@ -2,7 +2,6 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-  systemPromptInputSchema,
   systemPromptText,
   type SendQueryOptions,
 } from '@archon/provider-contract';
@@ -81,27 +80,17 @@ export function buildTurnArgs(input: TurnArgsInput): string[] {
 }
 
 /**
- * The system prompt of a request. An Archon on plugin protocol 4 sends a node's prompt in
- * `nodeConfig.systemPrompt`; protocol 5 sends every prompt in `systemPrompt`.
- */
-function requestSystemPrompt(
-  options: Pick<SendQueryOptions, 'systemPrompt' | 'nodeConfig'>
-): string | undefined {
-  if (options.systemPrompt !== undefined) return systemPromptText(options.systemPrompt);
-  const ofNode = systemPromptInputSchema.safeParse(options.nodeConfig?.systemPrompt);
-  return ofNode.success ? systemPromptText(ofNode.data) : undefined;
-}
-
-/**
  * agy has no system-prompt flag, so Archon's instructions lead the user message, as
  * Archon's Codex provider does. A system prompt takes precedence over `appendSystemPrompt`.
  */
 export function buildEffectivePrompt(
   prompt: string,
-  options: Pick<SendQueryOptions, 'systemPrompt' | 'appendSystemPrompt' | 'nodeConfig'> | undefined
+  options: Pick<SendQueryOptions, 'systemPrompt' | 'appendSystemPrompt'> | undefined
 ): string {
   const systemText =
-    options === undefined ? undefined : (requestSystemPrompt(options) ?? options.appendSystemPrompt);
+    options?.systemPrompt !== undefined
+      ? systemPromptText(options.systemPrompt)
+      : options?.appendSystemPrompt;
   if (systemText === undefined || systemText.trim() === '') return prompt;
   return `${systemText}
 
@@ -110,16 +99,9 @@ export function buildEffectivePrompt(
 ${prompt}`;
 }
 
-/**
- * The JSON Schema the reply must meet. An Archon on plugin protocol 4 sends a node's schema
- * as `nodeConfig.output_format`; protocol 5 sends every schema in `outputFormat`.
- */
+/** The JSON Schema the reply must meet. Archon sends it only as `outputFormat`. */
 export function requestOutputSchema(
-  options: Pick<SendQueryOptions, 'outputFormat' | 'nodeConfig'> | undefined
+  options: Pick<SendQueryOptions, 'outputFormat'> | undefined
 ): Record<string, unknown> | undefined {
-  if (options?.outputFormat !== undefined) return options.outputFormat.schema;
-  const ofNode: unknown = options?.nodeConfig?.output_format;
-  return ofNode !== null && typeof ofNode === 'object' && !Array.isArray(ofNode)
-    ? (ofNode as Record<string, unknown>)
-    : undefined;
+  return options?.outputFormat?.schema;
 }

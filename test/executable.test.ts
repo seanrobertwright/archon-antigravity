@@ -9,8 +9,6 @@ import { runProviderConformance } from '@archon/provider-contract/conformance';
 import { connectProvider, type PluginIO } from '@archon/provider-contract/plugin';
 import { compile, hostTarget } from '../scripts/build';
 import { descriptor } from '../src/descriptor';
-// The host side of the contract as Archon 0.15.0 to 0.18.0 ship it (plugin protocol 4).
-import { connectProvider as connectProviderV4 } from './fixtures/archon-0.18.0/src/plugin/index';
 import { collect, FAKE_AGY, ofType, onlyResult, workspace, type Workspace } from './helpers';
 
 /**
@@ -152,7 +150,7 @@ describe('the compiled plugin', () => {
     expect(space.invocations()).toEqual([]);
   }, 30_000);
 
-  test('runs a turn and answers the information calls for a protocol-5 host', async () => {
+  test('runs a turn and answers the information calls for a protocol-8 host', async () => {
     await withExecutable(connectProvider, async host => {
       const chunks = await collect(
         host.sendQuery(PROMPT, space.dir, undefined, {
@@ -190,22 +188,23 @@ describe('the compiled plugin', () => {
         'ok',
         'ok',
       ]);
-      const { models } = await host.listModels({ signal });
-      expect(models.map(model => model.id)).toContain('gemini-4-hydrogen');
+      const catalog = await host.listModels({ scope: 'install', env: {}, signal });
+      expect(catalog.state === 'models' ? catalog.models.map(model => model.id) : []).toContain(
+        'gemini-4-hydrogen'
+      );
     });
   }, 60_000);
 
-  test('serves a protocol-4 host (Archon 0.15.0 to 0.18.0) in its own protocol', async () => {
-    await withExecutable(connectProviderV4, async host => {
-      expect(host.descriptor.protocol).toBe(4);
-      expect({ ...host.descriptor, protocol: 5 }).toEqual(descriptor);
+  test('runs a structured turn with the system prompt and schema on the request', async () => {
+    await withExecutable(connectProvider, async host => {
       useScenario('structured');
       const schema = { type: 'object', properties: { capital: { type: 'string' } } };
-      const chunks = (await collect(
+      const chunks = await collect(
         host.sendQuery(PROMPT, space.dir, undefined, {
-          nodeConfig: { systemPrompt: 'Node prompt.', output_format: schema },
-        }) as AsyncIterable<ProviderChunk>
-      )) as ProviderChunk[];
+          systemPrompt: ['Node prompt.'],
+          outputFormat: { type: 'json_schema', schema },
+        })
+      );
       expect(onlyResult(chunks).structuredOutput).toEqual({ capital: 'Paris', confidence: 1 });
       const [call] = space.turns();
       expect(call?.stdin).toContain('Node prompt.');

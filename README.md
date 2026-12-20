@@ -10,7 +10,7 @@ For each turn the plugin starts the `agy` you have installed, hands it the promp
 
 ## Requirements
 
-- **Archon 0.15.0 or later.** The plugin speaks provider-plugin protocols 4 (Archon 0.15.0 to 0.18.0) and 5 (Archon's `dev` branch at the time of writing, which becomes the release after 0.18.0).
+- **Archon 0.20.0 or later.** The plugin speaks provider-plugin protocol 8, the protocol of Archon 0.20. Archon refuses a plugin on any other protocol, so on Archon 0.15.0 to 0.18.0 (protocol 4) install release `v0.1.0` of this plugin instead. No release of this plugin serves Archon 0.19 (protocol 6).
 - **The Antigravity CLI, installed and signed in.** Run `agy` once in a terminal and complete the sign-in. Version 1.5.22 or later is recommended: older versions have no `agy usage` command, so the sign-in cannot be checked before a run and a used-up quota cannot be told apart from other failures.
 - Linux, macOS or Windows, on x64 or arm64.
 
@@ -23,7 +23,7 @@ archon doctor          # lists the provider and its checks
 
 Restart a running Archon server after installing, updating or removing the plugin. A new CLI process sees it at once.
 
-After upgrading Archon, run `archon plugin update seanrobertwright/archon-antigravity` if Archon reports a protocol mismatch for `agy`.
+After upgrading Archon, run `archon plugin update seanrobertwright/archon-antigravity` if Archon reports a protocol mismatch for `agy`. If the update refuses because the installed executable speaks an older protocol, move `archon-provider-agy` (`archon-provider-agy.exe` on Windows) out of `~/.archon/plugins/` and run the update again.
 
 ## Use
 
@@ -49,7 +49,7 @@ assistants:
 
 ### Models and effort
 
-`agy models` prints the ids your account can use, and Archon's model list for this provider is read from it. Most ids end in an effort, such as `gemini-4-neon-high`. Give either form:
+`agy models` prints the ids your account can use, and Archon's model list for this provider is read from it, with the effort levels each model family offers. Most ids end in an effort, such as `gemini-4-neon-high`. Give either form:
 
 - `model: gemini-4-neon` with `effort: high`, or
 - `model: gemini-4-neon-high` with no effort.
@@ -163,7 +163,7 @@ A sign-in that has expired is reported as `unknown` with `agy`'s own message, be
 
 - **Antigravity CLI**: where `agy` was found and its version.
 - **Antigravity sign-in**: whether `agy usage` answers for a signed-in account, and how much quota is left.
-- **Antigravity models**: how many models `agy` lists, and whether the configured model is one of them.
+- **Antigravity models**: how many models `agy` lists, and whether the model Archon resolved for the provider, or else `assistants.agy.model`, is one of them.
 - **Antigravity permissions**: the permission mode in effect.
 
 None of them calls a model.
@@ -207,7 +207,7 @@ The same terms allow an outside orchestrator to start the unmodified official `a
 - The model `agy` actually used is not confirmed: `agy` reports back the id it was asked for.
 - A failing custom model defined in `agy`'s own settings may be reported as `misconfigured` if `agy models` does not list it.
 - Not yet observed with a real account, and so handled from `agy`'s documented formats only: a used-up quota, and an expired sign-in.
-- Run against a real `agy` (1.5.25) on Windows x64 only. On Linux and macOS the CI workflow runs the tests with a stand-in for `agy`.
+- Run against a real `agy` (1.5.25, and 1.6.1 for this release) on Windows x64 only. On Linux and macOS the CI workflow runs the tests with a stand-in for `agy`.
 
 ## Development
 
@@ -222,13 +222,12 @@ bun run smoke              # against the real agy: three very small turns on gem
 bun run smoke --no-turns   # the same checks without calling a model
 ```
 
-The tests cover the provider in process, the plugin over in-memory streams, and the compiled executable over its stdin and stdout. Each layer runs Archon's `runProviderConformance` suite, and the plugin is also driven by the host side of the contract as Archon 0.18.0 shipped it, to prove protocol 4.
+The tests cover the provider in process, the plugin over in-memory streams, and the compiled executable over its stdin and stdout. Each layer runs Archon's `runProviderConformance` suite, and the handshake tests check that a host on any protocol other than 8 is refused.
 
 Layout:
 
-- `src/`: the provider. `provider.ts` runs a turn, `stream.ts` maps `agy`'s events, `protocol-bridge.ts` serves protocol-4 hosts.
-- `vendor/provider-contract/`: Archon's `@archon/provider-contract`, copied unedited (see `VENDORED.md`).
-- `test/fixtures/archon-0.18.0/`: the same contract as Archon 0.18.0 shipped it, used only by tests.
+- `src/`: the provider. `provider.ts` runs a turn, `stream.ts` maps `agy`'s events.
+- `vendor/provider-contract/`: Archon's `@archon/provider-contract` from Archon 0.20.2, copied unedited (see `VENDORED.md`).
 - `archon-plugin.json`: the manifest Archon reads.
 
 ### Release
@@ -237,8 +236,8 @@ Pushing a tag builds and publishes a release (`.github/workflows/release.yml`): 
 
 ```sh
 # set the same version in package.json first
-git tag v0.1.0
-git push origin v0.1.0
+git tag v0.2.0
+git push origin v0.2.0
 ```
 
 ### Listing on archon.diy

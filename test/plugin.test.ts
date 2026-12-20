@@ -14,10 +14,6 @@ import manifest from '../archon-plugin.json';
 import packageJson from '../package.json';
 import { descriptor } from '../src/descriptor';
 import { serveAgyProvider } from '../src/main';
-import { bridgeProtocol } from '../src/protocol-bridge';
-// The host side of the contract as Archon 0.18.0 ships it (plugin protocol 4).
-import { connectProvider as connectProviderV4 } from './fixtures/archon-0.18.0/src/plugin/index';
-import { PROVIDER_PLUGIN_PROTOCOL as PROTOCOL_V4 } from './fixtures/archon-0.18.0/src/plugin/wire';
 import { collect, fakeCommand, fakeEnv, ofType, onlyResult, workspace, type Workspace } from './helpers';
 
 const PROMPT = 'Reply with the single word ok.';
@@ -78,8 +74,8 @@ async function withPlugin<T extends { close(): Promise<void> }, R>(
 
 describe('descriptor', () => {
   test('names the provider, its protocol and no credentials', () => {
-    expect(PROVIDER_PLUGIN_PROTOCOL).toBe(5);
-    expect(descriptor.protocol).toBe(5);
+    expect(PROVIDER_PLUGIN_PROTOCOL).toBe(8);
+    expect(descriptor.protocol).toBe(8);
     expect(descriptor.id).toBe('agy');
     expect(descriptor.credentials).toEqual({ kind: 'static', specs: [] });
     expect(descriptor.config?.stripUnknownKeys).toBe(true);
@@ -133,7 +129,7 @@ describe('descriptor', () => {
   });
 });
 
-describe('a host on protocol 5', () => {
+describe('a host on protocol 8', () => {
   test('handshakes, runs a turn and reads the provider information', async () => {
     await withPlugin(connectProvider, async host => {
       expect(host.descriptor).toEqual(descriptor);
@@ -173,10 +169,16 @@ describe('a host on protocol 5', () => {
         state: 'usable',
         source: 'native',
       });
-      const { checks } = await host.diagnose({ signal });
+      const { checks } = await host.diagnose({ signal, model: 'gemini-4-neon' });
       expect(checks.map(entry => entry.status)).toEqual(['ok', 'ok', 'ok', 'ok']);
-      const { models } = await host.listModels({ signal });
-      expect(models.map(model => model.id)).toContain('gemini-4-hydrogen');
+      const catalog = await host.listModels({ scope: 'install', env: {}, signal });
+      expect(catalog.state).toBe('models');
+      expect(catalog.state === 'models' ? catalog.models.map(model => model.id) : []).toContain(
+        'gemini-4-hydrogen'
+      );
+      expect(await host.listModels({ scope: 'user', env: {}, signal })).toEqual({
+        state: 'not_connected',
+      });
     });
   });
 
@@ -242,83 +244,7 @@ describe('a host on protocol 5', () => {
   }, 30_000);
 });
 
-describe('a host on protocol 4 (Archon 0.18.0)', () => {
-  test('is the released contract, on another protocol than the plugin is built on', () => {
-    expect(PROTOCOL_V4).toBe(4);
-  });
-
-  test('gets a protocol-4 descriptor and runs a turn its own way', async () => {
-    await withPlugin(connectProviderV4, async host => {
-      expect(host.descriptor.protocol).toBe(4);
-      expect({ ...host.descriptor, protocol: 5 }).toEqual(descriptor);
-
-      useScenario('structured');
-      const schema = { type: 'object', properties: { capital: { type: 'string' } } };
-      // Archon 0.18.0 sends a node's system prompt and output schema inside nodeConfig.
-      const chunks = (await collect(
-        host.sendQuery(PROMPT, space.dir, undefined, {
-          model: 'gemini-4-hydrogen',
-          nodeConfig: { effort: 'low', systemPrompt: 'Node prompt.', output_format: schema },
-        }) as AsyncIterable<ProviderChunk>
-      )) as ProviderChunk[];
-      expect(chunks.map(chunk => chunk.type)).toEqual([
-        'session',
-        'agent_message_chunk',
-        'result',
-        'settled',
-      ]);
-      expect(onlyResult(chunks).structuredOutput).toEqual({ capital: 'Paris', confidence: 1 });
-      const [call] = space.turns();
-      expect(call?.stdin).toContain('Node prompt.');
-      expect(call?.jsonSchema).toEqual(schema);
-      expect(call?.argv.slice(4, 8)).toEqual(['--model', 'gemini-4-hydrogen', '--effort', 'low']);
-
-      const signal = new AbortController().signal;
-      expect(await host.checkCredential({ signal, env: {} })).toEqual({
-        state: 'usable',
-        source: 'native',
-      });
-      expect((await host.diagnose({ signal })).checks.length).toBe(4);
-    });
-  }, 30_000);
-
-  test('conforms over the wire under the protocol-4 conformance suite', async () => {
-    const { runProviderConformance: runV4 } = await import(
-      './fixtures/archon-0.18.0/src/conformance'
-    );
-    await withPlugin(connectProviderV4, async host => {
-      const turn =
-        (scenario: string, usage = 'ok') =>
-        async function* (): AsyncGenerator<unknown> {
-          useScenario(scenario, usage);
-          yield* host.sendQuery(PROMPT, space.dir);
-        };
-      expect(
-        await runV4({
-          capabilities: host.getCapabilities(),
-          turns: [{ name: 'plain reply', run: turn('ok') }],
-          toolTurn: { name: 'tool turn', run: turn('tools') },
-          failureCases: [
-            {
-              name: 'used-up quota',
-              expected: 'quota_exhausted',
-              evidence: 'fake-agy-boom',
-              run: turn('error', 'exhausted'),
-            },
-            {
-              name: 'process died',
-              expected: 'transient',
-              evidence: 'fake-agy-crash',
-              run: turn('crash'),
-            },
-          ],
-        })
-      ).toEqual([]);
-    });
-  }, 120_000);
-});
-
-describe('protocol bridge', () => {
+describe('the protocol in the handshake', () => {
   /** Sends raw lines to the plugin and returns the lines it answers with. */
   async function exchange(lines: object[]): Promise<Record<string, unknown>[]> {
     const pair = streamPair();
@@ -354,50 +280,26 @@ describe('protocol bridge', () => {
     jsonrpc: '2.0',
     id,
     method: '_archon/list_models',
-    params: {},
+    params: { scope: 'install' },
   });
   const advertised = (reply: Record<string, unknown> | undefined): unknown =>
     (reply?.result as { agentCapabilities: { _meta: { archon: { protocol: number } } } } | undefined)
       ?.agentCapabilities._meta.archon.protocol;
 
-  test.each([4, 5])('answers a protocol-%d host in its own protocol and serves it', async protocol => {
-    const [handshake, models] = await exchange([initialize(1, protocol), listModels(2)]);
-    expect(advertised(handshake)).toBe(protocol);
-    expect(models?.result).toBeDefined();
+  test('a protocol-8 host is served', async () => {
+    const [handshake, models] = await exchange([initialize(1, 8), listModels(2)]);
+    expect(advertised(handshake)).toBe(8);
+    expect(models?.result).toMatchObject({ state: 'models' });
     expect(models?.error).toBeUndefined();
   });
 
-  test.each([2, 3, 6])(
+  test.each([4, 5, 6, 7, 9])(
     'tells a protocol-%d host which protocol it speaks and serves it nothing',
     async protocol => {
       const [handshake, models] = await exchange([initialize(1, protocol), listModels(2)]);
-      expect(advertised(handshake)).toBe(5);
+      expect(advertised(handshake)).toBe(8);
       expect(models?.result).toBeUndefined();
       expect(models?.error).toBeDefined();
     }
   );
-
-  test('passes every other line through byte for byte, however it is split', async () => {
-    const pair = streamPair();
-    const bridged = bridgeProtocol(pair.provider);
-    const sent = [
-      `${JSON.stringify(initialize(7, 4))}\n`,
-      '{"jsonrpc":"2.0","method":"note","params":{"text":"initialize \\u00e9 é"}}\n',
-      '{"jsonrpc":"2.0","id":8,"method":"session/new","params":{"x":[1,2,3]}}\n',
-    ];
-    const bytes = new TextEncoder().encode(sent.join(''));
-    const arriving = new Response(bridged.readable as ReadableStream<Uint8Array>).text();
-    const writer = pair.host.writable.getWriter();
-    // Three-byte pieces split lines, and the two-byte character, across chunks.
-    for (let offset = 0; offset < bytes.length; offset += 3) {
-      await writer.write(bytes.subarray(offset, offset + 3));
-    }
-    await writer.close();
-    const received = (await arriving).split('\n').filter(line => line !== '');
-    expect(received).toHaveLength(3);
-    expect(JSON.parse(received[0] ?? '')).toEqual(initialize(7, 5));
-    expect(`${received[1] ?? ''}\n`).toBe(sent[1] ?? '');
-    expect(`${received[2] ?? ''}\n`).toBe(sent[2] ?? '');
-    await bridged.writable.close();
-  });
 });
